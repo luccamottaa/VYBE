@@ -3,6 +3,15 @@ export type Release = { version: string; date: string; title: string; items: str
 
 export const releases: Release[] = [
   {
+    version: '2.6',
+    date: '2026-12-03',
+    title: 'Hoje nos charts',
+    items: [
+      'Veja novas entradas, retornos, subidas e melhores posições de quem você segue, com mercado e data do ranking.',
+      'Os números do Last.fm agora mostram a data da coleta e o coletor diferencia falha de sucesso.',
+    ],
+  },
+  {
     version: '2.5',
     date: '2026-11-03',
     title: 'Mais vivo, mais seguro',

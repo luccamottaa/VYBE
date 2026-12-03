@@ -151,6 +151,7 @@ export function TrackSheet({
                   <span className="mb-1 flex items-center gap-1.5 text-[0.625rem] uppercase tracking-wider text-rose-400/90">
                     <Headphones className="h-3 w-3" /> Last.fm · todos os tempos
                   </span>
+                <span className="mb-1 block text-[0.6875rem] text-slate-400">Dados coletados em {lastfmDate(lf.fetched)}</span>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <strong className="text-xl font-black text-white">{fmtCompact(lf.listeners)}</strong>
@@ -264,4 +265,8 @@ function Stat({ label, value }: { label: string; value: string }) {
       <strong className="mt-1 block text-xl font-black text-white">{value}</strong>
     </div>
   );
+}
+
+function lastfmDate(fetched: number) {
+  return new Date(fetched).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
 }

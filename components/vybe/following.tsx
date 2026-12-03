@@ -13,6 +13,8 @@ import { artwork } from '@/lib/vybe';
 import { cn } from '@/lib/utils';
 import { FollowButton } from './follow-button';
 import { FollowedReleases } from './releases';
+import { ChartToday } from './chart-today';
+import { isStatic } from '@/lib/data-source';
 import type { Album } from '@/lib/albums';
 import { Switch } from '@/components/ui/switch';
 import { PREFS, setPref, usePrefs } from '@/lib/alert-prefs';
@@ -108,6 +110,8 @@ export function Following({ onSong, onArtist, onAlbum }: { onSong: (s: Song) => 
         )}
       </div>
       {hint && <p className="glass rounded-2xl px-4 py-3 text-xs text-slate-200">{hint}</p>}
+
+      {isStatic && <ChartToday all={all} follows={follows} onSong={onSong} />}
 
       <AccountCard />
 

@@ -148,6 +148,39 @@ const sizes = [
           await page.getByText('Housewife').first().waitFor();
           await shot('seguindo');
         });
+        await step('Hoje nos charts compara dados diários e abre a faixa', async () => {
+          const today = await browser.newContext({ ...opts, serviceWorkers: 'block' });
+          try {
+            await today.addInitScript(() => {
+              Date.now = () => Date.parse('2026-11-01T16:00:00Z');
+              localStorage.setItem('vybe:follows', JSON.stringify([
+                { kind: 'artist', key: 'michael jackson', name: 'Michael Jackson', at: Date.now() },
+              ]));
+            });
+            await today.route((url) => !url.href.startsWith(new URL(base).origin), (r) => r.abort());
+            await today.route('**/data/spotify/global/history.json', async (route) => {
+              const history = structuredClone(require('../fixtures/data/spotify/global/history.json'));
+              history.dates.unshift('2026-10-30');
+              for (const ranks of Object.values(history.ranks)) ranks.unshift(null);
+              history.ranks['2LlQb7Uoj1kKyGhlkBf9aC'][0] = 8;
+              await route.fulfill({ json: history });
+            });
+            const p = await today.newPage();
+            await p.goto(`${base}?aba=seguindo`);
+            const heading = p.getByRole('heading', { name: 'Hoje nos charts' });
+            await heading.waitFor();
+            await p.getByText('Nova melhor posição +7', { exact: true }).waitFor();
+            const select = p.getByRole('combobox', { name: 'Mercado de Hoje nos charts' });
+            await select.selectOption('br');
+            await p.getByText('Ainda não há duas edições diárias consecutivas pra comparar neste mercado.').waitFor();
+            await select.selectOption('global');
+            const row = p.getByRole('button', { name: /Thriller.*Spotify Global.*Nova melhor posição/ });
+            await row.click();
+            await p.getByRole('heading', { name: 'Agora nos charts' }).waitFor();
+          } finally {
+            await today.close();
+          }
+        });
         await step('privacidade e termos publicados e linkados', async () => {
           for (const path of ['privacidade/', 'termos/']) {
             const r = await page.evaluate(async (u) => {
@@ -261,7 +294,8 @@ const sizes = [
         });
         await step('estatísticas: só com consentimento, e nada sai antes disso', async () => {
           // fingimos ser gente (o teste normal é robô e nunca vê o aviso). As requisições externas viram contagem.
-          const c3 = await browser.newContext(opts);
+          // Isola o consentimento do ciclo de instalação/reload do SW (já coberto em outro cenário).
+          const c3 = await browser.newContext({ ...opts, serviceWorkers: 'block' });
           await c3.addInitScript(() => {
             Object.defineProperty(navigator, 'webdriver', { get: () => false });
             // grava dentro da página o que o app manda pro PostHog (o route do Playwright no WebKit pode não ver fetch com keepalive)
@@ -282,14 +316,17 @@ const sizes = [
             await p3.goto(base, { waitUntil: 'networkidle' });
             await p3.waitForSelector('[data-consent]', { timeout: 15000 }); // aparece depois da abertura
             if ((await sentNow()).length) throw new Error('mandou evento antes de a pessoa responder');
-            await p3.getByRole('button', { name: 'Agora não' }).click();
+            const decline = p3.getByRole('button', { name: 'Agora não' });
+            await decline.click().catch((e) => { throw new Error(`botão Agora não: ${e.message}`); });
             await p3.waitForSelector('[data-consent]', { state: 'detached' });
             await p3.getByRole('tab', { name: 'Destaques' }).click();
             await p3.waitForTimeout(2600);
             if ((await sentNow()).length) throw new Error('mandou evento depois de "agora não"');
             if ((await p3.evaluate(() => localStorage.getItem('vybe:analytics'))) !== 'no') throw new Error('não guardou a escolha');
             // ligar pelo rodapé: passa a medir, sem conteúdo
-            await p3.getByRole('button', { name: /Estatísticas: desligadas/ }).click();
+            const enableStats = p3.getByRole('button', { name: /Estatísticas: desligadas/ });
+            await enableStats.scrollIntoViewIfNeeded();
+            await enableStats.click().catch((e) => { throw new Error(`botão do rodapé: ${e.message}`); });
             await p3.getByRole('tab', { name: 'Seguindo' }).click();
             // o envio sai em até 2 s depois do evento; o WebKit do CI é lento, então espera até 10 s
             for (let i = 0; i < 40 && !(await sentNow()).length; i++) await p3.waitForTimeout(250);
@@ -298,7 +335,7 @@ const sizes = [
             if (/Tate|Housewife|Olivia/i.test(sent)) throw new Error('nome de música ou artista vazou nos eventos');
             if (!/"\$ip":null/.test(sent) || !/\$geoip_disable":true/.test(sent)) throw new Error('faltam as travas de IP/GeoIP');
             // "Não rastrear" nem pergunta
-            const c4 = await browser.newContext({ ...opts });
+            const c4 = await browser.newContext({ ...opts, serviceWorkers: 'block' });
             await c4.addInitScript(() => {
               Object.defineProperty(navigator, 'webdriver', { get: () => false });
               Object.defineProperty(navigator, 'doNotTrack', { get: () => '1' });
