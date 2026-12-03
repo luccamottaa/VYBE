@@ -39,8 +39,11 @@ let indexPromise: Promise<Song[]> | null = null;
 /** Faixas que passaram por algum chart do vybe nos últimos 120 dias (só no Pages). */
 export function getIndex(): Promise<Song[]> {
   if (!isStatic) return Promise.resolve([]);
-  indexPromise ??= fetch(`${base}data/tracks.json`, { cache: 'no-cache' })
-    .then((r) => (r.ok ? (r.json() as Promise<Record<string, IndexRow>>) : ({} as Record<string, IndexRow>)))
+  indexPromise ??= fetch(`${base}data/tracks.json`, { cache: 'no-cache', signal: AbortSignal.timeout(6000) })
+    .then((r) => {
+      if (!r.ok) throw new Error('Índice de faixas indisponível');
+      return r.json() as Promise<Record<string, IndexRow>>;
+    })
     .then((rows) =>
       Object.entries(rows).map(([key, r]) => ({ key, name: r.n, artist: r.a, artwork: r.img, appleId: r.ap, spotifyId: r.sp, markets: r.mk, from: ['vybe'] as Song['from'] })),
     )

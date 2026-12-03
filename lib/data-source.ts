@@ -19,25 +19,52 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return d;
 }
 
+// Só compartilha requisições em voo. Atualizar depois da resposta busca dados novos.
+const pendingCharts = new Map<string, Promise<unknown>>();
+function getChartJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const cancelled = () => signal?.reason ?? new DOMException('Cancelado', 'AbortError');
+  if (signal?.aborted) return Promise.reject(cancelled());
+  let request = pendingCharts.get(url) as Promise<T> | undefined;
+  if (!request) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new DOMException('O chart demorou a responder', 'TimeoutError')), 8000);
+    request = getJson<T>(url, controller.signal).finally(() => {
+      clearTimeout(timer);
+      pendingCharts.delete(url);
+    });
+    pendingCharts.set(url, request);
+  }
+  if (!signal) return request;
+  const shared = request;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(cancelled());
+    signal.addEventListener('abort', abort, { once: true });
+    shared.then(
+      (value) => { signal.removeEventListener('abort', abort); resolve(value); },
+      (error) => { signal.removeEventListener('abort', abort); reject(error); },
+    );
+  });
+}
+
 export const getAppleChart = (country: string, signal?: AbortSignal) =>
-  getJson<Chart & { days: number }>(isStatic ? `${base}data/apple/${country}/latest.json` : `/api/chart?country=${country}`, signal);
+  getChartJson<Chart & { days: number }>(isStatic ? `${base}data/apple/${country}/latest.json` : `/api/chart?country=${country}`, signal);
 
 /** Top 100 álbuns da Apple (só no Pages). */
 export const getAppleAlbumChart = (country: string, signal?: AbortSignal) => {
   if (!isStatic) return Promise.reject(new Error('Top álbuns disponível na versão do GitHub Pages'));
-  return getJson<Chart & { days: number }>(`${base}data/apple-albums/${country}/latest.json`, signal);
+  return getChartJson<Chart & { days: number }>(`${base}data/apple-albums/${country}/latest.json`, signal);
 };
 
 /** Mercados do Spotify: no Pages, Global + 5 países (kworb); no Cloudflare, só o Global. */
 export const spotifyMarkets = isStatic ? ['global', 'br', 'us', 'kr', 'jp', 'gb'] : ['global'];
 
 export async function getSpotifyChart(market = 'global', signal?: AbortSignal): Promise<SpotifyPayload> {
-  if (!isStatic) return getJson<SpotifyPayload>('/api/spotify', signal);
+  if (!isStatic) return getChartJson<SpotifyPayload>('/api/spotify', signal);
   try {
-    return await getJson<SpotifyPayload>(`${base}data/spotify/${market}/latest.json`, signal);
+    return await getChartJson<SpotifyPayload>(`${base}data/spotify/${market}/latest.json`, signal);
   } catch (e) {
     // dados gravados antes da separação por mercado
-    if (market === 'global' && (e as Error).name !== 'AbortError') return getJson<SpotifyPayload>(`${base}data/spotify/latest.json`, signal);
+    if (market === 'global' && !['AbortError', 'TimeoutError'].includes((e as Error).name)) return getChartJson<SpotifyPayload>(`${base}data/spotify/latest.json`, signal);
     throw e;
   }
 }

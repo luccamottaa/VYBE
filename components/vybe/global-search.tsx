@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Disc3, Library, Loader2, Mic, Music2, Radar, Search, User } from 'lucide-react';
 import { listen, voiceSupported } from '@/lib/voice';
 import { albumTypeLabel, searchAlbums, type Album } from '@/lib/albums';
@@ -42,18 +42,17 @@ export function GlobalSearch({
   onAll: (q: string) => void;
   onAlbum: (a: Album) => void;
 }) {
-  const [albums, setAlbums] = useState<Album[]>([]);
   const [open, setOpen] = useState(false);
-  const [songs, setSongs] = useState<Song[]>([]);
-  const [artists, setArtists] = useState<Artist[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [catalogDown, setCatalogDown] = useState(false);
+  type Results = { q: string; songs: Song[]; artists: Artist[]; albums: Album[]; busy: boolean; catalogDown: boolean };
+  const [results, setResults] = useState<Results | null>(null);
+  const popupId = useId();
   const box = useRef<HTMLDivElement>(null);
   // busca por voz
   const [canVoice, setCanVoice] = useState(false);
   const [listening, setListening] = useState(false);
   const stopVoice = useRef<(() => void) | null>(null);
   useEffect(() => setCanVoice(voiceSupported()), []);
+  useEffect(() => () => stopVoice.current?.(), []);
   const toggleVoice = () => {
     if (listening) {
       stopVoice.current?.();
@@ -80,79 +79,69 @@ export function GlobalSearch({
   }, []);
 
   useEffect(() => {
-    if (q.length < 2) {
-      setSongs([]);
-      setArtists([]);
-      setAlbums([]);
-      return;
-    }
+    if (!open || q.length < 2) return;
     const c = new AbortController();
-    let local: Song[] = [];
-    let localArtists: Artist[] = [];
-    // índice local: na hora
-    Promise.all([searchIndex(q, 8), searchIndexArtists(q, 4)]).then(([s, a]) => {
-      if (c.signal.aborted) return;
-      local = s;
-      localArtists = a;
-      setSongs(s);
-      setArtists(a);
-    });
-    // catálogo: depois de uma pausa na digitação
-    const t = setTimeout(async () => {
-      setBusy(true);
-      try {
-        const [sp, ap, dz, ca] = await Promise.allSettled([
-          searchSpotifySongs(q, 0, c.signal),
-          searchCatalogSongs(q, c.signal, 12),
-          searchDeezerSongs(q, 0, c.signal, 12),
-          searchCatalogArtists(q, c.signal, 5),
-        ]);
-        // fotos dos artistas: Spotify e Deezer têm, a Apple não manda
-        Promise.allSettled([searchSpotifyArtists(q, c.signal), searchDeezerArtists(q, c.signal, 6)]).then((rs) => {
-          if (c.signal.aborted) return;
-          const withPic = rs.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-          setArtists((cur) => {
-            const pics = new Map(withPic.filter((a) => a.picture).map((a) => [norm(a.name), a] as const));
-            const merged = cur.map((a) => {
-              const p = pics.get(norm(a.name));
-              return p ? { ...a, picture: a.picture ?? p.picture, spotifyId: a.spotifyId ?? p.spotifyId, deezerId: a.deezerId ?? p.deezerId } : a;
-            });
-            // artista que só o Spotify/Deezer achou entra também (até 5 no total)
-            for (const a of withPic) if (merged.length < 5 && !merged.some((m) => norm(m.name) === norm(a.name))) merged.push(a);
-            return merged;
-          });
-        });
-        searchAlbums(q, c.signal, 6)
-          .then((a) => !c.signal.aborted && setAlbums(a.slice(0, 4)))
-          .catch(() => !c.signal.aborted && setAlbums([]));
-        if (c.signal.aborted) return;
-        if (ap.status === 'rejected' && dz.status === 'rejected' && sp.status === 'rejected') throw ap.reason;
-        setCatalogDown(false);
-        setSongs(mergeSongs(local, sp.status === 'fulfilled' ? sp.value.songs : [], ap.status === 'fulfilled' ? ap.value : [], dz.status === 'fulfilled' ? dz.value.songs : []).slice(0, 12));
-        const cs = ca.status === 'fulfilled' ? ca.value : [];
-        const seen = new Set<string>();
-        setArtists(
-          [...cs, ...localArtists]
-            .filter((a) => {
-              const k = norm(a.name);
-              if (seen.has(k)) return false;
-              seen.add(k);
-              return true;
-            })
-            .slice(0, 5),
-        );
-      } catch (e) {
-        if ((e as Error).name !== 'AbortError') setCatalogDown(true);
-      } finally {
-        if (!c.signal.aborted) setBusy(false);
+    let active = true;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    let local: Song[] = [], spotify: Song[] = [], apple: Song[] = [], deezer: Song[] = [];
+    let localArtists: Artist[] = [], appleArtists: Artist[] = [], spotifyArtists: Artist[] = [], deezerArtists: Artist[] = [];
+    let albums: Album[] = [];
+    let busy = true;
+    let songSearchesOK = 0;
+    let localPending = true;
+
+    const publish = () => {
+      if (!active) return;
+      const people = new Map<string, Artist>();
+      for (const a of [...appleArtists, ...localArtists, ...spotifyArtists, ...deezerArtists]) {
+        const key = norm(a.name);
+        if (!key) continue;
+        const old = people.get(key);
+        people.set(key, old ? {
+          ...old, picture: old.picture ?? a.picture, artistId: old.artistId ?? a.artistId,
+          spotifyId: old.spotifyId ?? a.spotifyId, deezerId: old.deezerId ?? a.deezerId,
+        } : a);
       }
+      setResults({ q, songs: mergeSongs(local, spotify, apple, deezer).slice(0, 12), artists: [...people.values()].slice(0, 5),
+        albums, busy: busy || localPending, catalogDown: !busy && songSearchesOK === 0 });
+    };
+
+    const complete = <T,>(job: Promise<T>, apply: (value: T) => void) => job.then((value) => {
+      if (active) { apply(value); publish(); }
+    }).catch(() => { /* outras fontes e índice continuam utilizáveis */ });
+
+    void Promise.all([
+      complete(searchIndex(q, 8), (value) => { local = value; }),
+      complete(searchIndexArtists(q, 4), (value) => { localArtists = value; }),
+    ]).then(() => { localPending = false; publish(); });
+
+    // Cada fonte aparece quando sai. Uma resposta lenta não segura as outras.
+    const t = setTimeout(() => {
+      const finish = () => { busy = false; localPending = false; publish(); };
+      deadline = setTimeout(() => { c.abort(); finish(); }, 5000);
+      void Promise.all([
+        complete(searchSpotifySongs(q, 0, c.signal), (r) => { spotify = r.songs; songSearchesOK++; }),
+        complete(searchCatalogSongs(q, c.signal, 12), (rows) => { apple = rows; songSearchesOK++; }),
+        complete(searchDeezerSongs(q, 0, c.signal, 12), (r) => { deezer = r.songs; songSearchesOK++; }),
+        complete(searchCatalogArtists(q, c.signal, 5), (rows) => { appleArtists = rows; }),
+        complete(searchSpotifyArtists(q, c.signal), (rows) => { spotifyArtists = rows; }),
+        complete(searchDeezerArtists(q, c.signal, 6), (rows) => { deezerArtists = rows; }),
+        complete(searchAlbums(q, c.signal, 6), (rows) => { albums = rows.slice(0, 4); }),
+      ]).then(() => { finish(); clearTimeout(deadline); });
     }, 320);
+
     return () => {
+      active = false;
       clearTimeout(t);
+      clearTimeout(deadline);
       c.abort();
     };
-  }, [q]);
+  }, [q, open]);
 
+  const current = results?.q === q ? results : null;
+  const { songs = [], artists = [], albums = [], catalogDown = false } = current ?? {};
+  const showResults = open && q.length >= 2;
+  const busy = showResults && (current?.busy ?? true);
   const inChart = q.length >= 2 ? tracks.filter((t) => matchesWords(`${t.name} ${t.artistName}`, q)).slice(0, 4) : [];
   const pick = (fn: () => void) => {
     setOpen(false);
@@ -160,7 +149,12 @@ export function GlobalSearch({
   };
 
   return (
-    <div ref={box} className="relative order-last min-w-0 basis-full sm:order-none sm:basis-auto sm:flex-1 lg:w-80 lg:flex-none">
+    <div ref={box}
+      onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) { e.stopPropagation(); inputRef.current?.focus(); setOpen(false); }
+      }}
+      className="relative order-last min-w-0 basis-full sm:order-none sm:basis-auto sm:flex-1 lg:w-80 lg:flex-none">
       <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
       <input
         ref={inputRef}
@@ -172,13 +166,13 @@ export function GlobalSearch({
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') setOpen(false);
-          if (e.key === 'Enter' && q.length >= 2) pick(() => onAll(q));
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && q.length >= 2) { e.preventDefault(); pick(() => onAll(q)); }
         }}
         maxLength={200}
         aria-label="Buscar música ou artista"
+        aria-controls={showResults ? popupId : undefined}
         placeholder={listening ? 'Pode falar…' : 'Buscar qualquer música ou artista'}
-        className={`w-full rounded-xl border border-slate-800/80 bg-slate-950/60 py-2 pl-10 ${canVoice ? 'pr-16' : 'pr-9'} text-xs text-slate-200 placeholder-slate-500 transition-all focus:border-cyan-500/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/50`}
+        className={`w-full rounded-xl border border-slate-800/80 bg-slate-950/60 min-h-11 py-2 pl-10 ${canVoice ? 'pr-16' : 'pr-9'} text-[max(16px,1rem)] sm:text-sm text-slate-200 placeholder-slate-500 transition-all focus:border-cyan-500/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/50`}
       />
       {busy && !listening && <Loader2 className={`absolute top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-500 ${canVoice ? 'right-11' : 'right-3'}`} />}
       {canVoice && (
@@ -195,8 +189,8 @@ export function GlobalSearch({
         </button>
       )}
 
-      {open && q.length >= 2 && (
-        <div className="absolute inset-x-0 top-full z-50 mt-2 max-h-[70vh] overflow-y-auto sm:left-auto sm:w-[26rem] rounded-2xl border border-slate-800 bg-popover p-2 shadow-2xl">
+      {showResults && (
+        <div id={popupId} role="region" aria-label="Sugestões de busca" className="absolute inset-x-0 top-full z-50 mt-2 max-h-[min(55dvh,28rem)] overflow-y-auto overscroll-contain sm:left-auto sm:w-[26rem] sm:max-w-[calc(100vw_-_2rem)] rounded-2xl border border-slate-800 bg-popover p-2 shadow-2xl">
           {inChart.length > 0 && (
             <Group icon={<Radar className="h-3.5 w-3.5" />} title="Neste chart">
               {inChart.map((t) => (
@@ -235,15 +229,15 @@ export function GlobalSearch({
                 />
               ))
             ) : (
-              <p className="px-2 py-3 text-xs text-slate-500">{busy ? 'Procurando no catálogo…' : 'Nenhuma música encontrada.'}</p>
+              <p role="status" className="px-2 py-3 text-xs text-slate-400">{busy ? 'Procurando no catálogo…' : 'Nenhuma música encontrada.'}</p>
             )}
           </Group>
           {catalogDown && <p className="px-2 pb-1 text-[0.625rem] text-amber-300">Catálogo completo fora do ar agora: mostrando só o que passou pelos charts.</p>}
           <button
             onClick={() => pick(() => onAll(q))}
-            className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 py-2 text-xs font-bold text-cyan-300 hover:bg-cyan-500/20"
+            className="mt-1 flex w-full min-w-0 flex-wrap items-center justify-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 py-2 text-xs font-bold text-cyan-300 hover:bg-cyan-500/20"
           >
-            <Search className="h-3.5 w-3.5" /> Ver todos os resultados de “{q}”
+            <Search className="h-3.5 w-3.5" /> <span className="min-w-0 break-all">Ver todos os resultados de “{q}”</span>
           </button>
           <p className="flex items-center gap-1 px-2 pt-2 text-[0.625rem] text-slate-500">
             <Disc3 className="h-3 w-3" /> Clique numa música pra ver os charts dela em todos os mercados.
@@ -272,7 +266,7 @@ function Row({ onClick, cover, title, sub, badge, round, preview }: { onClick: (
       <Cover src={cover ?? ''} alt="" eager round={round} className="h-9 w-9 shrink-0" />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm text-white">{title}</span>
-        <span className="block truncate text-[0.6875rem] text-slate-500">{sub}</span>
+        <span className="block truncate text-xs text-slate-400">{sub}</span>
       </span>
       {badge && <span className="shrink-0 rounded-md bg-cyan-500/10 px-1.5 py-0.5 text-[0.625rem] font-semibold text-cyan-400">{badge}</span>}
     </button>

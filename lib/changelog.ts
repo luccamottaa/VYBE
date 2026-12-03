@@ -3,6 +3,17 @@ export type Release = { version: string; date: string; title: string; items: str
 
 export const releases: Release[] = [
   {
+    version: '2.6.1',
+    date: '2026-12-03',
+    title: 'Mais fácil de ler e navegar',
+    items: [
+      'Mais espaço para títulos no ranking, contraste melhor no tema claro e zoom liberado no celular.',
+      'Leitores de tela explicam subidas e quedas, e o botão Ouvir identifica a plataforma que vai abrir.',
+      'A troca de país não é mais sobrescrita por uma consulta atrasada; os charts não ficam carregando sem prazo.',
+      'As sugestões aparecem conforme chegam e a busca não mistura resultados de termos diferentes.',
+    ],
+  },
+  {
     version: '2.6',
     date: '2026-12-03',
     title: 'Hoje nos charts',

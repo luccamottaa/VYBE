@@ -52,6 +52,7 @@ export function SearchResults({
   const [spNext, setSpNext] = useState<number | null>(null);
   const [spotifyOn, setSpotifyOn] = useState(false);
   const [total, setTotal] = useState(0);
+  const [loadedQuery, setLoadedQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [more, setMore] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
@@ -66,22 +67,21 @@ export function SearchResults({
     if (initial === null || q.length < 2) return;
     const c = new AbortController();
     ctrl.current = c;
+    // Falha de uma fonte não deve segurar o sheet aberto indefinidamente.
+    const signal = AbortSignal.any([c.signal, AbortSignal.timeout(7000)]);
     const t = setTimeout(async () => {
       setLoading(true);
-      setErrors([]);
-      setAlbums([]);
-      searchAlbums(q, c.signal, 30)
-        .then((a) => !c.signal.aborted && setAlbums(a))
-        .catch(() => {});
-      const [spotify, spA, idx, apple, deezer, idxA, apA, dzA] = await Promise.allSettled([
-        Promise.all([0, 10, 20].map((o) => searchSpotifySongs(q, o, c.signal))),
-        searchSpotifyArtists(q, c.signal),
+      setMore(false);
+      const [spotify, spA, idx, apple, deezer, idxA, apA, dzA, foundAlbums] = await Promise.allSettled([
+        Promise.all([0, 10, 20].map((o) => searchSpotifySongs(q, o, signal))),
+        searchSpotifyArtists(q, signal),
         searchIndex(q, 50),
-        searchCatalogSongs(q, c.signal, 50, STOREFRONTS),
-        searchDeezerSongs(q, 0, c.signal, 50),
+        searchCatalogSongs(q, signal, 50, STOREFRONTS),
+        searchDeezerSongs(q, 0, signal, 50),
         searchIndexArtists(q, 6),
-        searchCatalogArtists(q, c.signal, 10),
-        searchDeezerArtists(q, c.signal, 10),
+        searchCatalogArtists(q, signal, 10),
+        searchDeezerArtists(q, signal, 10),
+        searchAlbums(q, signal, 30),
       ]);
       if (c.signal.aborted) return;
       const ok = <T,>(r: PromiseSettledResult<T>, fallback: T) => (r.status === 'fulfilled' ? r.value : fallback);
@@ -101,6 +101,8 @@ export function SearchResults({
       setArtists([...byName.values()]);
       setErrors([apple.status === 'rejected' && 'Apple', deezer.status === 'rejected' && 'Deezer'].filter(Boolean) as string[]);
       setSpotifyOn(spotify.status === 'fulfilled');
+      setAlbums(ok(foundAlbums, []));
+      setLoadedQuery(q);
       setLoading(false);
     }, 350);
     return () => {
@@ -112,18 +114,23 @@ export function SearchResults({
   // "Carregar mais": próximas páginas do Spotify (30 por vez) e do Deezer (50)
   const loadMore = async () => {
     if ((next === null && spNext === null) || !ctrl.current) return;
-    const signal = ctrl.current.signal;
+    const owner = ctrl.current;
+    const signal = AbortSignal.any([owner.signal, AbortSignal.timeout(7000)]);
     setMore(true);
     const [sp, dz] = await Promise.allSettled([
       spNext !== null ? Promise.all([0, 10, 20].map((d) => searchSpotifySongs(q, spNext + d, signal))) : Promise.resolve([]),
       next !== null ? searchDeezerSongs(q, next, signal, 50) : Promise.resolve(null),
     ]);
+    if (owner.signal.aborted || ctrl.current !== owner) return;
     const spPages = sp.status === 'fulfilled' ? sp.value : [];
     setSongs((s) => mergeSongs(s, ...spPages.map((p) => p.songs), dz.status === 'fulfilled' && dz.value ? dz.value.songs : []));
     setSpNext(spPages.length ? spPages[spPages.length - 1].next : null);
     setNext(dz.status === 'fulfilled' && dz.value ? dz.value.next : null);
     setMore(false);
   };
+
+  const current = loadedQuery === q && q.length >= 2;
+  const searching = q.length >= 2 && (loading || !current);
 
   return (
     <Sheet open={initial !== null} onOpenChange={(o) => !o && onClose()}>
@@ -143,18 +150,18 @@ export function SearchResults({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Música, artista, álbum…"
               aria-label="Buscar no catálogo"
-              className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder-slate-500 focus:border-cyan-500/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/50"
+              className="w-full rounded-xl border border-slate-800 bg-slate-950/60 py-2.5 pl-10 pr-9 text-[max(16px,1rem)] sm:text-sm text-slate-200 placeholder-slate-500 focus:border-cyan-500/60 focus:outline-none focus:ring-1 focus:ring-cyan-500/50"
             />
-            {loading && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-500" />}
+            {searching && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-500" />}
           </label>
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div role="tablist" className="flex rounded-xl border border-slate-800 bg-slate-950/80 p-1">
               {(
                 [
-                  ['songs', `Músicas${songs.length ? ` (${songs.length})` : ''}`],
-                  ['albums', `Álbuns${albums.length ? ` (${albums.length})` : ''}`],
-                  ['artists', `Artistas${artists.length ? ` (${artists.length})` : ''}`],
+                  ['songs', `Músicas${current && songs.length ? ` (${songs.length})` : ''}`],
+                  ['albums', `Álbuns${current && albums.length ? ` (${albums.length})` : ''}`],
+                  ['artists', `Artistas${current && artists.length ? ` (${artists.length})` : ''}`],
                 ] as const
               ).map(([id, label]) => (
                 <button
@@ -168,13 +175,15 @@ export function SearchResults({
                 </button>
               ))}
             </div>
-            {total > 0 && <span className="text-[0.6875rem] text-slate-500">~{fmtCompact(total)} resultados</span>}
+            {current && total > 0 && <span className="text-[0.6875rem] text-slate-500">~{fmtCompact(total)} resultados</span>}
           </div>
 
-          {errors.length > 0 && <p className="text-[0.6875rem] text-amber-300">Fora do ar agora: {errors.join(' e ')}. Mostrando o resto.</p>}
+          {current && errors.length > 0 && <p className="text-[0.6875rem] text-amber-300">Fora do ar agora: {errors.join(' e ')}. Mostrando o resto.</p>}
 
           {q.length < 2 ? (
             <p className="py-8 text-center text-sm text-slate-500">Digite pelo menos 2 letras.</p>
+          ) : !current ? (
+            <Empty loading icon={<Search className="h-8 w-8" />} text="" />
           ) : tab === 'songs' ? (
             songs.length ? (
               <>
