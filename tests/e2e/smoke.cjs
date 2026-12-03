@@ -294,7 +294,8 @@ const sizes = [
         });
         await step('estatísticas: só com consentimento, e nada sai antes disso', async () => {
           // fingimos ser gente (o teste normal é robô e nunca vê o aviso). As requisições externas viram contagem.
-          const c3 = await browser.newContext(opts);
+          // Isola o consentimento do ciclo de instalação/reload do SW (já coberto em outro cenário).
+          const c3 = await browser.newContext({ ...opts, serviceWorkers: 'block' });
           await c3.addInitScript(() => {
             Object.defineProperty(navigator, 'webdriver', { get: () => false });
             // grava dentro da página o que o app manda pro PostHog (o route do Playwright no WebKit pode não ver fetch com keepalive)
@@ -315,14 +316,17 @@ const sizes = [
             await p3.goto(base, { waitUntil: 'networkidle' });
             await p3.waitForSelector('[data-consent]', { timeout: 15000 }); // aparece depois da abertura
             if ((await sentNow()).length) throw new Error('mandou evento antes de a pessoa responder');
-            await p3.getByRole('button', { name: 'Agora não' }).click();
+            const decline = p3.getByRole('button', { name: 'Agora não' });
+            await decline.click().catch((e) => { throw new Error(`botão Agora não: ${e.message}`); });
             await p3.waitForSelector('[data-consent]', { state: 'detached' });
             await p3.getByRole('tab', { name: 'Destaques' }).click();
             await p3.waitForTimeout(2600);
             if ((await sentNow()).length) throw new Error('mandou evento depois de "agora não"');
             if ((await p3.evaluate(() => localStorage.getItem('vybe:analytics'))) !== 'no') throw new Error('não guardou a escolha');
             // ligar pelo rodapé: passa a medir, sem conteúdo
-            await p3.getByRole('button', { name: /Estatísticas: desligadas/ }).click();
+            const enableStats = p3.getByRole('button', { name: /Estatísticas: desligadas/ });
+            await enableStats.scrollIntoViewIfNeeded();
+            await enableStats.click().catch((e) => { throw new Error(`botão do rodapé: ${e.message}`); });
             await p3.getByRole('tab', { name: 'Seguindo' }).click();
             // o envio sai em até 2 s depois do evento; o WebKit do CI é lento, então espera até 10 s
             for (let i = 0; i < 40 && !(await sentNow()).length; i++) await p3.waitForTimeout(250);
@@ -331,7 +335,7 @@ const sizes = [
             if (/Tate|Housewife|Olivia/i.test(sent)) throw new Error('nome de música ou artista vazou nos eventos');
             if (!/"\$ip":null/.test(sent) || !/\$geoip_disable":true/.test(sent)) throw new Error('faltam as travas de IP/GeoIP');
             // "Não rastrear" nem pergunta
-            const c4 = await browser.newContext({ ...opts });
+            const c4 = await browser.newContext({ ...opts, serviceWorkers: 'block' });
             await c4.addInitScript(() => {
               Object.defineProperty(navigator, 'webdriver', { get: () => false });
               Object.defineProperty(navigator, 'doNotTrack', { get: () => '1' });
