@@ -71,30 +71,22 @@ export function MetricCard({
 
 /** Variação de posição: subiu, caiu, estável, nova entrada ou sem comparação. */
 export function Movement({ change, isNew, compact }: { change: number | null; isNew?: boolean; compact?: boolean }) {
-  const base = 'inline-flex items-center gap-0.5 rounded-md px-2 py-0.5 text-[0.6875rem] font-semibold tabular-nums';
-  if (isNew)
-    return (
-      <span className={cn(base, 'bg-cyan-500/10 text-cyan-300')}>
-        <Sparkles className="h-3 w-3" />
-        {!compact && 'NOVA'}
+  const base = 'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-semibold tabular-nums';
+  const places = Math.abs(change ?? 0);
+  const label = isNew ? 'Nova entrada' : change === null ? 'Sem comparação' : change === 0 ? 'Sem mudança de posição'
+    : `${change > 0 ? 'Subiu' : 'Caiu'} ${places} ${places === 1 ? 'posição' : 'posições'}`;
+  const tone = isNew ? 'bg-cyan-500/10 text-cyan-300' : change === null ? 'text-slate-500'
+    : change > 0 ? 'bg-emerald-500/10 text-emerald-400' : change < 0 ? 'bg-rose-500/10 text-rose-400' : 'bg-slate-800 text-slate-400';
+  return (
+    <span className={cn(base, tone)} title={label}>
+      <span className="sr-only">{label}</span>
+      <span aria-hidden="true" className="inline-flex items-center gap-0.5">
+        {isNew ? <><Sparkles className="h-3 w-3" />{!compact && 'NOVA'}</>
+          : change === null ? '—' : change === 0 ? '='
+          : <>{change > 0 ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}{places}</>}
       </span>
-    );
-  if (change === null) return <span className={cn(base, 'text-slate-500')}>—</span>;
-  if (change > 0)
-    return (
-      <span className={cn(base, 'bg-emerald-500/10 text-emerald-400')}>
-        <ArrowUpRight className="h-3.5 w-3.5" />
-        {change}
-      </span>
-    );
-  if (change < 0)
-    return (
-      <span className={cn(base, 'bg-rose-500/10 text-rose-400')}>
-        <ArrowDownRight className="h-3.5 w-3.5" />
-        {Math.abs(change)}
-      </span>
-    );
-  return <span className={cn(base, 'bg-slate-800 text-slate-400')}>=</span>;
+    </span>
+  );
 }
 
 /** Capa com fallback: tenta a imagem, depois a reserva; se nada carregar, mostra um ícone no lugar do alt quebrado. */
@@ -103,7 +95,7 @@ export function Cover({ src, alt, className, eager, fallback, round }: { src: st
   const url = [src, fallback].find((u) => u && !failed.includes(u));
   if (!url)
     return (
-      <div role="img" aria-label={alt} className={cn('flex items-center justify-center border border-slate-800 bg-slate-900', round ? 'rounded-full' : 'rounded-lg', className)}>
+      <div role={alt ? 'img' : undefined} aria-label={alt || undefined} aria-hidden={alt ? undefined : true} className={cn('flex items-center justify-center border border-slate-800 bg-slate-900', round ? 'rounded-full' : 'rounded-lg', className)}>
         {round ? <User className="h-1/2 max-h-6 w-1/2 max-w-6 text-cyan-500/70" /> : <Music2 className="h-1/3 max-h-10 w-1/3 max-w-10 text-cyan-500/60" />}
       </div>
     );
@@ -125,9 +117,9 @@ export function Cover({ src, alt, className, eager, fallback, round }: { src: st
 export function CrossBadges({ hits, max }: { hits: CrossHit[]; max?: number }) {
   const shown = max ? hits.slice(0, max) : hits;
   return (
-    <span className="inline-flex flex-wrap gap-1">
+    <span className="inline-flex max-w-full flex-wrap gap-1">
       {shown.map((h) => (
-        <span key={h.label} className="rounded-md border border-slate-700/80 bg-slate-800/60 px-1.5 py-0.5 text-[0.625rem] font-semibold tabular-nums text-slate-300">
+        <span key={h.label} className="whitespace-nowrap rounded-md border border-slate-700/80 bg-slate-800/60 px-1.5 py-0.5 text-[0.625rem] font-semibold tabular-nums text-slate-300">
           {h.label} #{h.rank}
         </span>
       ))}

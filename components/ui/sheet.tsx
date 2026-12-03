@@ -48,6 +48,10 @@ function SheetOverlay({
 function useSwipeToClose(side: "top" | "right" | "bottom" | "left") {
   const start = React.useRef<{ x: number; y: number; t: number; skip: boolean } | null>(null)
   const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) {
+      start.current = null
+      return
+    }
     const p = e.touches[0]
     let el = e.target as HTMLElement | null
     let skip = false
@@ -75,7 +79,11 @@ function useSwipeToClose(side: "top" | "right" | "bottom" | "left") {
       e.currentTarget.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
     }
   }
-  return { onTouchStart, onTouchEnd }
+  const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) start.current = null
+  }
+  const onTouchCancel = () => { start.current = null }
+  return { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel }
 }
 
 function SheetContent({
@@ -95,7 +103,9 @@ function SheetContent({
       <SheetPrimitive.Content
         data-slot="sheet-content"
         onTouchStart={swipe.onTouchStart}
+        onTouchMove={swipe.onTouchMove}
         onTouchEnd={swipe.onTouchEnd}
+        onTouchCancel={swipe.onTouchCancel}
         className={cn(
           "fixed z-50 flex flex-col gap-4 overscroll-contain bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-300",
           side === "right" &&

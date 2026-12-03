@@ -140,8 +140,13 @@ function Dashboard() {
     if (album) track('open_album');
   }, [!!album]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const activeLoad = useRef<AbortController | null>(null);
   const load = useCallback(
-    async (signal?: AbortSignal) => {
+    async () => {
+      activeLoad.current?.abort();
+      const controller = new AbortController();
+      activeLoad.current = controller;
+      const { signal } = controller;
       setLoading(true);
       setError('');
       try {
@@ -150,6 +155,7 @@ function Dashboard() {
         const settled = <T,>(r: PromiseSettledResult<T>[]) => r.flatMap((x) => (x.status === 'fulfilled' ? [x.value] : []));
         if (kind === 'albums') {
           const charts = settled(await Promise.allSettled(countries.map((c) => getAppleAlbumChart(c, signal))));
+          if (signal.aborted) return;
           if (!charts.length) throw new Error('O Top álbuns não carregou agora.');
           setView(
             combinedView({
@@ -167,6 +173,7 @@ function Dashboard() {
             Promise.allSettled(countries.map((c) => getAppleChart(c, signal))).then(settled),
             getSpotifyChart(spMarket, signal).catch(() => null),
           ]);
+          if (signal.aborted) return;
           if (!apple.length && !sp) throw new Error('Nem a Apple Music nem o Spotify responderam agora.');
           const missing = [!apple.length && 'Apple Music', !sp && 'Spotify'].filter(Boolean).join(' e ');
           setView(
@@ -182,23 +189,25 @@ function Dashboard() {
           );
         }
       } catch (e) {
-        if ((e as Error).name !== 'AbortError') {
+        if (!signal.aborted) {
           setView(null);
           setError((e as Error).message || 'Erro ao carregar o ranking');
         }
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (activeLoad.current === controller && !signal.aborted) {
+          activeLoad.current = null;
+          setLoading(false);
+        }
       }
     },
     [market, kind],
   );
 
   useEffect(() => {
-    const c = new AbortController();
     setView(null);
     setSelected(null);
-    load(c.signal);
-    return () => c.abort();
+    void load();
+    return () => activeLoad.current?.abort();
   }, [load]);
 
   // Estado da tela na URL (dá pra mandar o link e abre igual). Música/artista abertos não entram: são passageiros.
@@ -282,7 +291,7 @@ function Dashboard() {
   const secCls = (k: HomeSection) => (layout.hidden.includes(k) ? 'hidden' : '');
   const top = view?.tracks[0];
   const place = market === 'global' ? globalMarket : markets[market];
-  const topOnSpotify = !!(top as (ViewTrack & { spotifyId?: string }) | undefined)?.spotifyId;
+  const topOnSpotify = top?.url.startsWith('https://open.spotify.com/') ?? false;
   const weekly = !!view?.chartKey?.includes('weekly');
   const topRelease = top && view ? releaseLabel(daysSince(top.releaseDate, view.updated)) : null;
 
@@ -524,19 +533,19 @@ function Dashboard() {
                       <li key={t.id}>
                         <button
                           onClick={() => openTrack(t)}
-                          className="vy-press group flex w-full items-center gap-3.5 px-4 py-4 text-left transition-colors hover:bg-slate-800/30 sm:gap-5 sm:px-6"
+                          className="vy-press group flex w-full items-center gap-2 px-2.5 py-3 text-left transition-colors hover:bg-slate-800/30 sm:gap-5 sm:px-6 sm:py-4"
                         >
-                          <span className={`w-9 shrink-0 text-center text-base font-black tabular-nums ${t.rank <= 3 ? 'text-cyan-400' : 'text-slate-500'}`}>
+                          <span className={`w-6 shrink-0 text-center text-base font-black tabular-nums sm:w-9 ${t.rank <= 3 ? 'text-cyan-400' : 'text-slate-500'}`}>
                             {String(t.rank).padStart(2, '0')}
                           </span>
-                          <Cover src={t.artworkUrl100} alt="" className="h-14 w-14 shrink-0 sm:h-16 sm:w-16" />
+                          <Cover src={t.artworkUrl100} alt="" className="h-10 w-10 shrink-0 sm:h-16 sm:w-16" />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-base font-bold text-white group-hover:text-cyan-300 sm:text-lg">{t.name}</p>
                             <p className="truncate text-sm text-slate-400 sm:text-base">{t.artistName}</p>
                             {hits.length > 0 && (
-                              <p className="mt-1 flex gap-2.5 text-xs font-semibold lg:hidden">
+                              <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs font-semibold lg:hidden">
                                 {hits.map((h) => (
-                                  <span key={h.label} className={h.label.includes('Spotify') ? 'text-emerald-400' : 'text-rose-400'}>
+                                  <span key={h.label} className={`whitespace-nowrap ${h.label.includes('Spotify') ? 'text-emerald-400' : 'text-rose-400'}`}>
                                     {h.label.includes('Spotify') ? 'Spotify' : 'Apple'} #{h.rank}
                                   </span>
                                 ))}
@@ -554,7 +563,7 @@ function Dashboard() {
                               {fmtCompact(t.streams)}
                             </span>
                           )}
-                          <span className="w-16 shrink-0 text-right">
+                          <span className="w-auto min-w-9 shrink-0 text-right sm:w-16">
                             <Movement change={view?.hasMovement ? t.change : null} isNew={view?.hasMovement && t.isNew} compact />
                           </span>
                         </button>

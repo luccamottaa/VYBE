@@ -114,6 +114,21 @@ const sizes = [
           await page.getByRole('button', { name: 'Fechar' }).click();
           await page.getByText('Charts da música').waitFor({ state: 'hidden' });
         });
+        await step('busca acessível não mistura termos e fecha com Escape', async () => {
+          const input = page.getByRole('searchbox', { name: 'Buscar música ou artista' });
+          await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+          await input.fill('Tate');
+          const suggestions = page.getByRole('region', { name: 'Sugestões de busca' });
+          await suggestions.getByRole('button', { name: /Ver todos os resultados de.*Tate/ }).waitFor();
+          await input.fill('Qxysemresultados');
+          await suggestions.getByRole('button', { name: /Ver todos os resultados de.*Qxysemresultados/ }).waitFor();
+          if (await suggestions.getByRole('button', { name: /Housewife/ }).count()) throw new Error('mostrou resultado do termo anterior');
+          await input.press('Escape');
+          await suggestions.waitFor({ state: 'hidden' });
+          await input.fill('');
+          const viewport = await page.locator('meta[name="viewport"]').getAttribute('content');
+          if (/maximum-scale=1|user-scalable=no/.test(viewport ?? '')) throw new Error('zoom do navegador bloqueado');
+        });
         await step('Top álbuns abre e o painel do álbum carrega', async () => {
           await page.goto(`${base}?tipo=albuns`, { waitUntil: 'networkidle' });
           await page.getByText('Top 100 Álbuns', { exact: false }).first().waitFor({ timeout: 15000 });

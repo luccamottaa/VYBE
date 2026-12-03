@@ -612,3 +612,13 @@ html {
     color: var(--ink-soft);
   }
 }
+
+/* Texto de status precisa continuar legível contra vidro claro, sem mudar fundos ou identidade. */
+@media (prefers-color-scheme: light) {
+  @layer utilities {
+    .text-emerald-400:not(.theme-dark, .theme-dark *) { color: #065f46; }
+    .text-rose-400:not(.theme-dark, .theme-dark *) { color: #9f1239; }
+    .text-cyan-400:not(.theme-dark, .theme-dark *) { color: #155e75; }
+    .text-orange-400:not(.theme-dark, .theme-dark *) { color: #9a3412; }
+  }
+}
