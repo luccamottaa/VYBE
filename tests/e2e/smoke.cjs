@@ -148,6 +148,39 @@ const sizes = [
           await page.getByText('Housewife').first().waitFor();
           await shot('seguindo');
         });
+        await step('Hoje nos charts compara dados diários e abre a faixa', async () => {
+          const today = await browser.newContext({ ...opts, serviceWorkers: 'block' });
+          try {
+            await today.addInitScript(() => {
+              Date.now = () => Date.parse('2026-11-01T16:00:00Z');
+              localStorage.setItem('vybe:follows', JSON.stringify([
+                { kind: 'artist', key: 'michael jackson', name: 'Michael Jackson', at: Date.now() },
+              ]));
+            });
+            await today.route((url) => !url.href.startsWith(new URL(base).origin), (r) => r.abort());
+            await today.route('**/data/spotify/global/history.json', async (route) => {
+              const history = structuredClone(require('../fixtures/data/spotify/global/history.json'));
+              history.dates.unshift('2026-10-30');
+              for (const ranks of Object.values(history.ranks)) ranks.unshift(null);
+              history.ranks['2LlQb7Uoj1kKyGhlkBf9aC'][0] = 8;
+              await route.fulfill({ json: history });
+            });
+            const p = await today.newPage();
+            await p.goto(`${base}?aba=seguindo`);
+            const heading = p.getByRole('heading', { name: 'Hoje nos charts' });
+            await heading.waitFor();
+            await p.getByText('Nova melhor posição +7', { exact: true }).waitFor();
+            const select = p.getByRole('combobox', { name: 'Mercado de Hoje nos charts' });
+            await select.selectOption('br');
+            await p.getByText('Ainda não há duas edições diárias consecutivas pra comparar neste mercado.').waitFor();
+            await select.selectOption('global');
+            const row = p.getByRole('button', { name: /Thriller.*Spotify Global.*Nova melhor posição/ });
+            await row.click();
+            await p.getByRole('heading', { name: 'Agora nos charts' }).waitFor();
+          } finally {
+            await today.close();
+          }
+        });
         await step('privacidade e termos publicados e linkados', async () => {
           for (const path of ['privacidade/', 'termos/']) {
             const r = await page.evaluate(async (u) => {

@@ -18,7 +18,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { countries, fetchAppleChart, type AppleKind } from '../../lib/sources/apple.ts';
 import { fetchKworbChart, kworbMarkets, kworbUrl } from '../../lib/sources/kworb.ts';
-import { fetchLastfmTrack, type LastfmStats } from '../../lib/sources/lastfm.ts';
+import { fetchLastfmTrack, refreshLastfm, type LastfmRow } from '../../lib/sources/lastfm.ts';
 import { cleanTitle, matchKey, splitArtists } from '../../lib/sources/match.ts';
 import { fetchSpotifyChart, fillArtwork, type SpotifyEntry } from '../../lib/sources/spotify.ts';
 
@@ -189,32 +189,14 @@ async function collectSpotify(market: string) {
 async function collectLastfm() {
   const key = process.env.LASTFM_API_KEY;
   if (!key) return 'lastfm: pulado (sem LASTFM_API_KEY)';
-  type Row = LastfmStats | { missing: true; fetched: number };
-  const db = (await readJson<Record<string, Row>>('lastfm.json')) ?? {};
-  const fresh = Date.now() - 48 * 3600_000;
-  const queue = [...new Map(collected.map((t) => [matchKey(t.name, t.artist), t])).entries()]
-    .filter(([k]) => !db[k] || db[k].fetched < fresh)
-    .sort(([a], [b]) => (db[a]?.fetched ?? 0) - (db[b]?.fetched ?? 0))
-    .slice(0, 250);
-  let ok = 0;
-  let missing = 0;
-  let failed = 0;
-  for (const [k, t] of queue) {
-    try {
-      const stats = await fetchLastfmTrack(key, splitArtists(t.artist)[0] ?? t.artist, cleanTitle(t.name));
-      db[k] = stats ?? { missing: true, fetched: Date.now() };
-      if (stats) ok++;
-      else missing++;
-    } catch (e) {
-      failed++;
-      if (/erro (10|26|29)\b/.test((e as Error).message)) break; // chave inválida/suspensa ou limite: para por aqui
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  // limpa o que ninguém atualiza há 30 dias
-  for (const [k, v] of Object.entries(db)) if (v.fetched < Date.now() - 30 * 86400_000) delete db[k];
+  const db = (await readJson<Record<string, LastfmRow>>('lastfm.json')) ?? {};
+  const tracks = new Map(collected.map((t) => [
+    matchKey(t.name, t.artist),
+    { artist: splitArtists(t.artist)[0] ?? t.artist, name: cleanTitle(t.name) },
+  ]));
+  const report = await refreshLastfm(db, tracks, (artist, name) => fetchLastfmTrack(key, artist, name));
   await writeJson('lastfm.json', db);
-  return `lastfm ok (${ok} atualizadas, ${missing} não encontradas, ${failed} falhas, ${Object.keys(db).length} no total)`;
+  return report;
 }
 
 // Um país por vez: em paralelo a Apple às vezes segura uma das respostas até estourar o tempo.
@@ -244,4 +226,4 @@ await writeJson('spotify/artwork.json', artwork);
 }
 report.push(await collectLastfm());
 await writeJson('meta.json', { ran: new Date().toISOString(), report });
-for (const line of report) console.log(line.includes('ERRO') ? `::warning::${line}` : line);
+for (const line of report) console.log(/\b(?:ERRO|PARCIAL)\b/.test(line) ? `::warning::${line}` : line);

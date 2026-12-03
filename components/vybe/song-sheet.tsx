@@ -158,7 +158,7 @@ export function SongSheet({
                   stats: [
                     ...(hits.length ? [{ label: 'Melhor posição agora', value: `#${hits[0].rank}`, tone: 'cyan' as const }] : []),
                     ...(total ? [{ label: 'Streams no Spotify', value: fmtCompact(total), tone: 'green' as const }] : []),
-                    ...(lf && !('missing' in lf) ? [{ label: 'Ouvintes Last.fm', value: fmtCompact(lf.listeners), tone: 'amber' as const }] : []),
+                    ...(lf && !('missing' in lf) ? [{ label: `Ouvintes Last.fm (${lastfmDate(lf.fetched)})`, value: fmtCompact(lf.listeners), tone: 'amber' as const }] : []),
                   ],
                   positions: hits.map((h) => ({ label: h.label, rank: h.rank })),
                   date: new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }),
@@ -213,6 +213,7 @@ export function SongSheet({
                 <span className="mb-1 flex items-center gap-1.5 text-[0.625rem] uppercase tracking-wider text-rose-400/90">
                   <Headphones className="h-3 w-3" /> Last.fm · todos os tempos
                 </span>
+                <span className="mb-1 block text-[0.6875rem] text-slate-400">Dados coletados em {lastfmDate(lf.fetched)}</span>
                 <span className="text-lg font-black text-white">{fmtCompact(lf.listeners)}</span> <span className="text-xs text-slate-400">ouvintes</span>
                 <span className="ml-4 text-lg font-black text-white">{fmtCompact(lf.playcount)}</span> <span className="text-xs text-slate-400">scrobbles</span>
               </a>
@@ -268,4 +269,8 @@ function ListenLink({ href, children }: { href: string; children: React.ReactNod
       Ouvir no {children} <ExternalLink className="h-3.5 w-3.5" />
     </a>
   );
+}
+
+function lastfmDate(fetched: number) {
+  return new Date(fetched).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
 }
