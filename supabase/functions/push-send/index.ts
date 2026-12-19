@@ -13,7 +13,7 @@ import { admin, cors, json, SITE, vapidKeys } from '../_shared/util.ts';
 
 const PREF_KINDS: Record<string, string[]> = {
   no1: ['no1', 'artist-no1'],
-  top10: ['top10'],
+  top10: ['top10', 'artist-top10'],
   entry: ['entry', 'artist-entry'],
   milestone: ['milestone'],
   left: ['left'],

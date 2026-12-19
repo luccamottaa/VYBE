@@ -5,7 +5,7 @@ import type { AlertKind } from './alerts';
 export type PrefKey = 'no1' | 'top10' | 'entry' | 'milestone' | 'left' | 'daily';
 export const PREFS: { key: PrefKey; label: string; hint: string; kinds: AlertKind[] }[] = [
   { key: 'no1', label: 'Chegou ao #1', hint: 'Música ou artista que você segue no topo de um chart', kinds: ['no1', 'artist-no1'] },
-  { key: 'top10', label: 'Entrou no top 10', hint: 'Subiu pro top 10 em algum chart', kinds: ['top10'] },
+  { key: 'top10', label: 'Entrou no top 10', hint: 'Música ou artista que você segue subiu pro top 10 em algum chart', kinds: ['top10', 'artist-top10'] },
   { key: 'entry', label: 'Estreias', hint: 'Entrou num chart novo ou música nova de artista seguido', kinds: ['entry', 'artist-entry'] },
   { key: 'milestone', label: 'Marcos de streams', hint: '100 mi, 500 mi, 1 bi… no Spotify', kinds: ['milestone'] },
   { key: 'left', label: 'Saiu de um chart', hint: 'Avisa quando cai pra fora', kinds: ['left'] },

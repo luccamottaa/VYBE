@@ -310,6 +310,7 @@ function computeAlerts(all, follows, prev, now = Date.now()) {
 			const seenSongs = new Set(Object.keys(old.ranks).map((k) => split(k)[0]));
 			const names = new Map(artistHits(all, f.name).map((s) => [s.key, s]));
 			const done = /* @__PURE__ */ new Set();
+			const top10 = /* @__PURE__ */ new Set();
 			for (const [k, rank] of Object.entries(cur.ranks)) {
 				const [songKey, m] = split(k);
 				const s = names.get(songKey);
@@ -330,7 +331,18 @@ function computeAlerts(all, follows, prev, now = Date.now()) {
 					artist: f.name,
 					market: m
 				});
-				else if (!seenSongs.has(songKey) && !done.has(songKey)) {
+				else if (rank <= 10 && (old.ranks[k] === void 0 || old.ranks[k] > 10) && seenSongs.has(songKey) && !top10.has(songKey)) {
+					top10.add(songKey);
+					const before = old.ranks[k];
+					push({
+						kind: "artist-top10",
+						title: `${f.name} no top 10`,
+						body: `${s.name} está em #${rank} no ${marketName(m)}${before ? `, subiu de #${before}` : ""}.`,
+						song,
+						artist: f.name,
+						market: m
+					});
+				} else if (!seenSongs.has(songKey) && !done.has(songKey)) {
 					done.add(songKey);
 					push({
 						kind: "artist-entry",

@@ -26,6 +26,7 @@ const kindStyle: Record<AlertKind, { icon: typeof Bell; cls: string }> = {
   no1: { icon: Crown, cls: 'text-amber-300 bg-amber-400/10 border-amber-400/25' },
   'artist-no1': { icon: Crown, cls: 'text-amber-300 bg-amber-400/10 border-amber-400/25' },
   top10: { icon: TrendingUp, cls: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25' },
+  'artist-top10': { icon: TrendingUp, cls: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/25' },
   entry: { icon: Sparkles, cls: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/25' },
   'artist-entry': { icon: Sparkles, cls: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/25' },
   milestone: { icon: Trophy, cls: 'text-purple-400 bg-purple-500/10 border-purple-500/25' },
