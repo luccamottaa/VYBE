@@ -31,6 +31,23 @@ test('artista: música nova nos charts e #1', () => {
   assert.ok(alerts.some((a) => a.kind === 'artist-no1'));
 });
 
+test('artista: música que já estava nos charts subiu pro top 10 (um aviso por música)', () => {
+  const tate: Follow = { kind: 'artist', key: 'tate mcrae', name: 'Tate McRae', at: 0 };
+  const k = matchKey('Housewife', 'Tate McRae');
+  const prev = { ['artist:' + tate.key]: { ranks: { [`${k}|ap:br`]: 25 } } };
+  const { alerts } = computeAlerts(makeAll(), [tate], prev, 1);
+  const top = alerts.filter((a) => a.kind === 'artist-top10');
+  assert.equal(top.length, 1);
+  assert.ok(!alerts.some((a) => a.kind === 'artist-entry'));
+});
+
+test('artista: música que já estava no top 10 não avisa de novo', () => {
+  const tate: Follow = { kind: 'artist', key: 'tate mcrae', name: 'Tate McRae', at: 0 };
+  const first = computeAlerts(makeAll(), [tate], {}, 1);
+  const again = computeAlerts(makeAll(), [tate], first.next, 2);
+  assert.equal(again.alerts.length, 0);
+});
+
 test('rótulo dos marcos', () => {
   assert.equal(milestoneLabel(100e6), '100 mi');
   assert.equal(milestoneLabel(1.5e9), '1,5 bi');

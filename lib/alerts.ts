@@ -4,7 +4,7 @@ import { artistHits, findHits, type All } from './chart-hits.ts';
 import { marketLabel, marketName } from './sources/markets.ts';
 import type { Follow } from './follow';
 
-export type AlertKind = 'no1' | 'top10' | 'entry' | 'left' | 'milestone' | 'artist-entry' | 'artist-no1';
+export type AlertKind = 'no1' | 'top10' | 'entry' | 'left' | 'milestone' | 'artist-entry' | 'artist-no1' | 'artist-top10';
 
 export type Alert = {
   id: string;
@@ -78,6 +78,7 @@ export function computeAlerts(all: All, follows: Follow[], prev: Snapshot, now =
       const seenSongs = new Set(Object.keys(old.ranks).map((k) => split(k)[0]));
       const names = new Map(artistHits(all, f.name).map((s) => [s.key, s]));
       const done = new Set<string>();
+      const top10 = new Set<string>();
       for (const [k, rank] of Object.entries(cur.ranks)) {
         const [songKey, m] = split(k);
         const s = names.get(songKey);
@@ -85,7 +86,13 @@ export function computeAlerts(all: All, follows: Follow[], prev: Snapshot, now =
         const song = { key: s.key, name: s.name, artist: s.artist, artwork: s.artwork, spotifyId: s.spotifyId, appleId: s.appleId };
         if (rank === 1 && old.ranks[k] !== 1)
           push({ kind: 'artist-no1', title: `${f.name} no #1`, body: `${s.name} chegou ao topo do ${marketName(m)}.`, song, artist: f.name, market: m });
-        else if (!seenSongs.has(songKey) && !done.has(songKey)) {
+        else if (rank <= 10 && (old.ranks[k] === undefined || old.ranks[k] > 10) && seenSongs.has(songKey) && !top10.has(songKey)) {
+          // música que já estava nos charts subiu pro top 10 (estreia direto no top 10 vira artist-entry).
+          // Um aviso por música por coleta, mesmo que suba em vários mercados de uma vez.
+          top10.add(songKey);
+          const before = old.ranks[k];
+          push({ kind: 'artist-top10', title: `${f.name} no top 10`, body: `${s.name} está em #${rank} no ${marketName(m)}${before ? `, subiu de #${before}` : ''}.`, song, artist: f.name, market: m });
+        } else if (!seenSongs.has(songKey) && !done.has(songKey)) {
           done.add(songKey);
           push({ kind: 'artist-entry', title: `Música nova de ${f.name} nos charts`, body: `${s.name} estreou em #${rank} no ${marketName(m)}.`, song, artist: f.name, market: m });
         }
